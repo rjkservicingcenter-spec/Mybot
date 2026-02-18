@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Gargi – Universal AI Chat</title>
+
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+
+<style>
+html,body{height:100%}
+.typing::after{content:"▋";animation:blink 1s infinite}
+@keyframes blink{0%,50%,100%{opacity:1}25%,75%{opacity:0}}
+</style>
+</head>
+
+<body class="bg-gray-50 dark:bg-gray-900 transition-colors duration-300">
+
+<div id="loading" class="flex items-center justify-center min-h-screen text-gray-600 dark:text-gray-300">
+Loading Gargi...
+</div>
+
+<div id="app" class="hidden min-h-screen flex">
+
+<!-- SIDEBAR -->
+<aside id="sidebar"
+class="fixed md:static inset-y-0 left-0 w-72 bg-white dark:bg-gray-800 border-r dark:border-gray-700 transform -translate-x-full md:translate-x-0 transition-transform duration-300 z-40 flex flex-col">
+
+<div class="p-4 flex justify-between items-center border-b dark:border-gray-700">
+<h1 class="font-semibold text-gray-800 dark:text-gray-200">Gargi</h1>
+<button id="closeSidebar" class="md:hidden text-gray-500">✕</button>
+</div>
+
+<div class="p-3">
+<button id="newChat" class="w-full bg-blue-600 text-white py-2 rounded-lg hover:bg-blue-700">
++ New Chat
+</button>
+</div>
+
+<div id="chatList" class="flex-1 overflow-y-auto px-2 pb-4 space-y-1"></div>
+
+<div class="p-3 border-t dark:border-gray-700 space-y-2">
+<button id="settingsBtn" class="text-sm w-full text-left text-gray-600 dark:text-gray-300">⚙ Settings</button>
+<button id="darkToggle" class="text-sm w-full text-left text-gray-600 dark:text-gray-300">🌙 Toggle Dark</button>
+</div>
+
+</aside>
+
+<!-- MAIN -->
+<div class="flex-1 flex flex-col min-h-screen">
+
+<header class="flex items-center justify-between p-4 border-b dark:border-gray-700 bg-white dark:bg-gray-900">
+<button id="openSidebar" class="md:hidden text-gray-600 dark:text-gray-300">☰</button>
+<h2 id="chatTitle" class="font-medium text-gray-700 dark:text-gray-200 truncate">New Chat</h2>
+<div class="flex gap-3">
+<button id="renameChat" class="text-sm text-gray-500">Rename</button>
+<button id="deleteChat" class="text-sm text-red-500">Delete</button>
+</div>
+</header>
+
+<main id="messages" class="flex-1 overflow-y-auto p-4 space-y-4 pb-40"></main>
+
+<!-- INPUT -->
+<div class="fixed bottom-0 left-0 md:left-72 right-0 bg-white dark:bg-gray-900 border-t dark:border-gray-700 p-3">
+<div class="max-w-4xl mx-auto flex flex-col gap-2">
+
+<div class="flex items-center justify-between text-sm text-gray-600 dark:text-gray-300">
+<label class="flex items-center gap-2">
+<input type="checkbox" id="webToggle" class="accent-blue-600">
+Enable Live Web Search
+</label>
+</div>
+
+<div class="flex gap-2 items-end">
+<textarea id="input"
+class="flex-1 resize-none border rounded-xl px-4 py-2 focus:outline-none dark:bg-gray-800 dark:text-white"
+rows="1"
+placeholder="Ask Gargi anything..."></textarea>
+<button id="send"
+class="bg-blue-600 text-white px-4 py-2 rounded-xl hover:bg-blue-700">
+Send
+</button>
+</div>
+
+</div>
+</div>
+
+</div>
+</div>
+
+<!-- SETTINGS -->
+<div id="settingsModal"
+class="hidden fixed inset-0 bg-black/40 flex items-center justify-center z-50">
+<div class="bg-white dark:bg-gray-800 w-full max-w-md p-6 rounded-xl space-y-4">
+
+<h3 class="text-lg font-semibold dark:text-white">Settings</h3>
+
+<div>
+<label class="text-sm dark:text-gray-300">OpenRouter API Key</label>
+<input id="apiKey" type="password"
+class="w-full border px-3 py-2 rounded mt-1 dark:bg-gray-700 dark:text-white">
+</div>
+
+<div>
+<label class="text-sm dark:text-gray-300">Tavily API Key</label>
+<input id="tavilyKey" type="password"
+class="w-full border px-3 py-2 rounded mt-1 dark:bg-gray-700 dark:text-white">
+</div>
+
+<div>
+<label class="text-sm dark:text-gray-300">Model</label>
+<input id="model"
+value="deepseek/deepseek-r1:free"
+class="w-full border px-3 py-2 rounded mt-1 dark:bg-gray-700 dark:text-white">
+</div>
+
+<div>
+<label class="text-sm dark:text-gray-300">System Prompt</label>
+<textarea id="systemPrompt"
+class="w-full border px-3 py-2 rounded mt-1 dark:bg-gray-700 dark:text-white"></textarea>
+</div>
+
+<div class="flex justify-end gap-2">
+<button id="closeSettings" class="px-4 py-2 text-gray-600 dark:text-gray-300">Cancel</button>
+<button id="saveSettings" class="px-4 py-2 bg-blue-600 text-white rounded">Save</button>
+</div>
+
+</div>
+</div>
+
+<script>
+(function(){
+
+const app=document.getElementById("app");
+const loading=document.getElementById("loading");
+
+let chats=JSON.parse(localStorage.getItem("gargi_chats")||"{}");
+let current=localStorage.getItem("gargi_current")||null;
+let apiKey=localStorage.getItem("gargi_apiKey")||"";
+let tavilyKey=localStorage.getItem("gargi_tavily")||"";
+let model=localStorage.getItem("gargi_model")||"deepseek/deepseek-r1:free";
+
+function save(){
+localStorage.setItem("gargi_chats",JSON.stringify(chats));
+localStorage.setItem("gargi_current",current);
+}
+
+function newChat(){
+const id="chat_"+Date.now();
+chats[id]={title:"New Chat",messages:[],systemPrompt:""};
+current=id;
+save();
+renderChats();
+renderMessages();
+}
+
+function renderChats(){
+const list=document.getElementById("chatList");
+list.innerHTML="";
+Object.keys(chats).forEach(id=>{
+const div=document.createElement("div");
+div.className="p-2 rounded cursor-pointer hover:bg-gray-200 dark:hover:bg-gray-700 text-sm";
+div.textContent=chats[id].title;
+div.onclick=()=>{current=id;save();renderMessages();}
+list.appendChild(div);
+});
+}
+
+function renderMessages(){
+const box=document.getElementById("messages");
+box.innerHTML="";
+if(!current||!chats[current]) return;
+document.getElementById("chatTitle").textContent=chats[current].title;
+chats[current].messages.forEach(m=>{
+addMessage(m.role,m.content,false);
+});
+}
+
+function addMessage(role,content,typing){
+const wrapper=document.createElement("div");
+wrapper.className=role==="user"?"text-right":"text-left";
+const bubble=document.createElement("div");
+bubble.className=role==="user"
+?"inline-block bg-blue-600 text-white px-4 py-2 rounded-xl max-w-[85%]"
+:"inline-block bg-gray-200 dark:bg-gray-700 dark:text-white px-4 py-2 rounded-xl max-w-[85%]";
+if(role==="assistant"){
+bubble.innerHTML=marked.parse(content||"");
+if(typing) bubble.classList.add("typing");
+}else{
+bubble.textContent=content;
+}
+wrapper.appendChild(bubble);
+document.getElementById("messages").appendChild(wrapper);
+document.getElementById("messages").scrollTop=999999;
+return bubble;
+}
+
+async function searchWeb(query){
+if(!tavilyKey) return null;
+try{
+const res=await fetch("https://api.tavily.com/search",{
+method:"POST",
+headers:{"Content-Type":"application/json"},
+body:JSON.stringify({
+api_key:tavilyKey,
+query:query,
+search_depth:"basic",
+max_results:5
+})
+});
+return await res.json();
+}catch(e){return null;}
+}
+
+async function sendMessage(){
+const input=document.getElementById("input");
+const text=input.value.trim();
+if(!text) return;
+if(!apiKey){alert("Enter OpenRouter key");return;}
+
+input.value="";
+chats[current].messages.push({role:"user",content:text});
+addMessage("user",text,false);
+
+let systemContent=chats[current].systemPrompt||"";
+let sourcesText="";
+
+if(document.getElementById("webToggle").checked){
+const web=await searchWeb(text);
+if(web&&web.results){
+let summary=web.results.map(r=>"- "+r.content).join("\n");
+sourcesText=web.results.map(r=>`• ${r.url}`).join("\n");
+systemContent+="\n\nUse this web data:\n"+summary;
+}
+}
+
+const assistantMsg={role:"assistant",content:""};
+chats[current].messages.push(assistantMsg);
+const bubble=addMessage("assistant","",true);
+
+try{
+const res=await fetch("https://openrouter.ai/api/v1/chat/completions",{
+method:"POST",
+headers:{
+"Content-Type":"application/json",
+"Authorization":"Bearer "+apiKey
+},
+body:JSON.stringify({
+model:model,
+stream:true,
+messages:[
+...(systemContent?[{role:"system",content:systemContent}]:[]),
+...chats[current].messages
+]
+})
+});
+
+const reader=res.body.getReader();
+const decoder=new TextDecoder("utf-8");
+
+while(true){
+const {done,value}=await reader.read();
+if(done) break;
+const chunk=decoder.decode(value);
+const lines=chunk.split("\n").filter(l=>l.startsWith("data: "));
+for(const line of lines){
+const data=line.replace("data: ","");
+if(data==="[DONE]") break;
+try{
+const json=JSON.parse(data);
+const token=json.choices?.[0]?.delta?.content;
+if(token){
+assistantMsg.content+=token;
+bubble.innerHTML=marked.parse(assistantMsg.content);
+}
+}catch(e){}
+}
+}
+
+if(sourcesText){
+assistantMsg.content+="\n\n---\n**Sources:**\n"+sourcesText;
+bubble.innerHTML=marked.parse(assistantMsg.content);
+}
+
+bubble.classList.remove("typing");
+save();
+
+}catch(e){
+bubble.textContent="Error fetching response.";
+bubble.classList.remove("typing");
+}
+}
+
+document.getElementById("send").onclick=sendMessage;
+document.getElementById("input").addEventListener("keydown",e=>{
+if(e.key==="Enter"&&!e.shiftKey){
+e.preventDefault();
+sendMessage();
+}
+});
+
+document.getElementById("newChat").onclick=newChat;
+
+document.getElementById("renameChat").onclick=()=>{
+const name=prompt("Rename chat:");
+if(name){chats[current].title=name;save();renderChats();renderMessages();}
+};
+
+document.getElementById("deleteChat").onclick=()=>{
+if(confirm("Delete chat?")){
+delete chats[current];
+current=null;
+save();
+newChat();
+}
+};
+
+document.getElementById("settingsBtn").onclick=()=>{
+document.getElementById("settingsModal").classList.remove("hidden");
+document.getElementById("apiKey").value=apiKey;
+document.getElementById("tavilyKey").value=tavilyKey;
+document.getElementById("model").value=model;
+document.getElementById("systemPrompt").value=chats[current]?.systemPrompt||"";
+};
+
+document.getElementById("closeSettings").onclick=()=>{
+document.getElementById("settingsModal").classList.add("hidden");
+};
+
+document.getElementById("saveSettings").onclick=()=>{
+apiKey=document.getElementById("apiKey").value.trim();
+tavilyKey=document.getElementById("tavilyKey").value.trim();
+model=document.getElementById("model").value.trim();
+if(current&&chats[current]){
+chats[current].systemPrompt=document.getElementById("systemPrompt").value.trim();
+}
+localStorage.setItem("gargi_apiKey",apiKey);
+localStorage.setItem("gargi_tavily",tavilyKey);
+localStorage.setItem("gargi_model",model);
+save();
+document.getElementById("settingsModal").classList.add("hidden");
+};
+
+document.getElementById("darkToggle").onclick=()=>{
+document.documentElement.classList.toggle("dark");
+localStorage.setItem("gargi_dark",document.documentElement.classList.contains("dark"));
+};
+
+if(localStorage.getItem("gargi_dark")==="true"){
+document.documentElement.classList.add("dark");
+}
+
+document.getElementById("openSidebar").onclick=()=>{
+document.getElementById("sidebar").classList.remove("-translate-x-full");
+};
+document.getElementById("closeSidebar").onclick=()=>{
+document.getElementById("sidebar").classList.add("-translate-x-full");
+};
+
+if(!current) newChat();
+renderChats();
+renderMessages();
+
+loading.style.display="none";
+app.classList.remove("hidden");
+
+})();
+</script>
+
+</body>
+</html>
